@@ -182,6 +182,41 @@ runs:
           --fingerprint ${{ inputs.digest }}
           --attestation-data sbom-facts.json
 
+    # Observe only: prints what Kosli's vulnerability pilot holds for this
+    # trail as a release, so the decision a later step records is designed
+    # against the real response. The pilot is on for staging only, the second
+    # of the hosts KOSLI_HOST lists, and it refuses an anonymous reader of a
+    # public org, so the paired token is the second in KOSLI_API_TOKEN.
+    - name: Show this trail's SBOM vulnerabilities as a release (staging)
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        HOST="$(cut --delimiter=, --fields=2 <<< "${KOSLI_HOST}")"
+        TOKEN="$(cut --delimiter=, --fields=2 <<< "${KOSLI_API_TOKEN}")"
+        echo "::add-mask::${TOKEN}"
+        curl --fail-with-body --silent --show-error \
+          --header "Authorization: Bearer ${TOKEN}" \
+          "${HOST}/api/v2/vulnerabilities/${KOSLI_ORG}/releases" > releases.json
+        jq --arg flow "${KOSLI_FLOW}" --arg trail "${KOSLI_TRAIL}" '
+          .stale as $stale
+          | [.flows[] | select(.flow == $flow)] as $found
+          | if ($found | length) == 0 then {stale: $stale, flow: null}
+            else $found[0] as $f
+            | [$f.releases[] | select(.name == $trail)][0] as $release
+            | {
+                stale: $stale,
+                flow: $f.flow,
+                release_trails: $f.release_trails,
+                ordered_by: $f.ordered_by,
+                release: $release,
+                vulnerabilities: [
+                  $f.vulnerabilities[]
+                  | select(.vulnerability as $v | ($release.vulnerabilities // []) | index($v))
+                ]
+              }
+            end' releases.json
+
     - name: Attest SBOM to Github
       if: ${{ success() || failure() }}
       id: sbom-gh-attest
