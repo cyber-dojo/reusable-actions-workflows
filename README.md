@@ -64,8 +64,8 @@ jobs:
       kosli_trail: ${{ env.KOSLI_TRAIL }}
       kosli_reference_name: saver
       attest_to_kosli: ${{ github.ref == 'refs/heads/main' }}
+      kosli_service_account: ci-reporter
     secrets:
-      kosli_api_token: ${{ secrets.KOSLI_API_TOKEN }}
       docker_user: ${{ secrets.DOCKER_USER }}
       docker_pass: ${{ secrets.DOCKER_PASS }}
 
@@ -168,12 +168,13 @@ fails the build early. After it, when `attest_to_kosli` is true:
 | `kosli_dry_run` | no | string | `${{ vars.KOSLI_DRY_RUN }}` | `true` or `false` |
 | `kosli_host` | no | string | `${{ vars.KOSLI_HOST }}` | eg `https://app.kosli.com` |
 | `kosli_org` | no | string | `${{ vars.KOSLI_ORG }}` | eg `cyber-dojo` |
+| `kosli_service_account` | no | string | `""` | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host`. Empty uses the `kosli_api_token` secret |
 
 ### Secrets
 
 | Name | Required | Description |
 | --- | --- | --- |
-| `kosli_api_token` | yes | Kosli API token for the attestations |
+| `kosli_api_token` | no | Kosli API token for the attestations, one per host in `kosli_host`, joined with commas. Used only when `kosli_service_account` is empty |
 | `docker_user` | yes | Docker Hub user the image is pushed as |
 | `docker_pass` | yes | Docker Hub password or token for `docker_user` |
 
@@ -206,8 +207,8 @@ and evaluates exactly as `secure-docker-build-from-bare-image.yml` does.
       kosli_trail: ${{ env.KOSLI_TRAIL }}
       kosli_reference_name: custom-start-points
       attest_to_kosli: ${{ github.ref == 'refs/heads/main' }}
+      kosli_service_account: ci-reporter
     secrets:
-      kosli_api_token: ${{ secrets.KOSLI_API_TOKEN }}
       docker_user: ${{ secrets.DOCKER_USER }}
       docker_pass: ${{ secrets.DOCKER_PASS }}
 ```
@@ -232,12 +233,13 @@ and evaluates exactly as `secure-docker-build-from-bare-image.yml` does.
 | `kosli_dry_run` | no | string | `${{ vars.KOSLI_DRY_RUN }}` | `true` or `false` |
 | `kosli_host` | no | string | `${{ vars.KOSLI_HOST }}` | eg `https://app.kosli.com` |
 | `kosli_org` | no | string | `${{ vars.KOSLI_ORG }}` | eg `cyber-dojo` |
+| `kosli_service_account` | no | string | `""` | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host`. Empty uses the `kosli_api_token` secret |
 
 ### Secrets
 
 | Name | Required | Description |
 | --- | --- | --- |
-| `kosli_api_token` | yes | Kosli API token for the attestations |
+| `kosli_api_token` | no | Kosli API token for the attestations, one per host in `kosli_host`, joined with commas. Used only when `kosli_service_account` is empty |
 | `docker_user` | yes | Docker Hub user the index is tagged as |
 | `docker_pass` | yes | Docker Hub password or token for `docker_user` |
 
@@ -302,10 +304,12 @@ For a monorepo, point both workflows at a service directory with
 
 ## This repo
 
-`make test-provenance test-sbom test-bare-image-hash` runs this repo's own
-shunit2 suites: the `SDLC-CTRL-0002` and `SDLC-CTRL-0004` rego policies, and
-the `hash-bare-image-stage` action. Each secure build runs the same command
-as its `test-policies` gate.
+`make test` runs this repo's own shunit2 suites: the `SDLC-CTRL-0002` and
+`SDLC-CTRL-0004` rego policies, the `hash-bare-image-stage` action, and where
+the secure builds get their Kosli credentials (`attest-and-evaluate`). Each
+secure build runs the same command as its `test-policies` gate. The suites
+use `opa` and `yq` from your PATH, or else run the versions `test.env` pins
+in docker.
 
 `publish-policies.yml` is not reusable. On a push to `main` that changes a
 rego policy, it publishes the policies to Kosli, where the

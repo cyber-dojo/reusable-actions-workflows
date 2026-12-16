@@ -87,10 +87,16 @@ on:
         required: false
         type: string
         default: ${{ vars.KOSLI_ORG }}
+      # eg ci-reporter. See the attest-and-evaluate action's input.
+      kosli_service_account:
+        required: false
+        type: string
+        default: ""
 
     secrets:
+      # Used only when kosli_service_account is empty.
       kosli_api_token:
-        required: true
+        required: false
       # The index is also tagged on Docker Hub as
       # cyberdojo/<last part of image_name>:<image_tag>, with the same digest.
       docker_user:
@@ -100,8 +106,7 @@ on:
 
 
 env:
-  KOSLI_API_TOKEN: ${{ secrets.kosli_api_token }}
-  KOSLI_DEBUG:     ${{ inputs.kosli_debug }}          # true/false
+  KOSLI_DEBUG:    ${{ inputs.kosli_debug }}          # true/false
   KOSLI_DRY_RUN:   ${{ inputs.kosli_dry_run }}        # true/false
   KOSLI_HOST:      ${{ inputs.kosli_host }}           # https://app.kosli.com
   KOSLI_ORG:       ${{ inputs.kosli_org }}            # cyber-dojo
@@ -113,10 +118,11 @@ env:
 
 jobs:
 
-  # Gate the build on this repo's own rego policy tests. Runs before the build
-  # jobs (which need it), so a broken policy fails here before any image is built or
-  # pushed. The tests need jq (preinstalled) and opa; they call `opa eval`,
-  # which makes no API calls, so no token is required.
+  # Gate the build on this repo's own test suites (`make test`). Runs before
+  # the build jobs (which need it), so a broken policy or workflow fails here
+  # before any image is built or pushed. The tests need jq and yq
+  # (preinstalled) and opa; they call `opa eval` and read YAML, which make no
+  # API calls, so no token is required.
   test-policies:
     runs-on: ubuntu-latest
     permissions:
@@ -147,9 +153,9 @@ jobs:
         with:
           version: ${{ steps.pin.outputs.opa-version }}
 
-      - name: Run rego policy tests
+      - name: Run this repo's test suites
         shell: bash
-        run: make test-provenance test-sbom test-bare-image-hash
+        run: make test
 
   # Each platform is built on a runner of that platform, so nothing is emulated:
   # `cyber-dojo start-point create` (through the caller's `make image`) runs a
@@ -370,3 +376,5 @@ jobs:
           digest: ${{ env.DIGEST }}
           attest_to_kosli: ${{ inputs.attest_to_kosli }}
           kosli_cli_version: ${{ inputs.kosli_cli_version }}
+          kosli_service_account: ${{ inputs.kosli_service_account }}
+          kosli_api_token: ${{ secrets.kosli_api_token }}

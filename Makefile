@@ -1,11 +1,11 @@
-# Runs the standalone test suites: the rego policies, and the bare image
-# stage hash. Each keeps its own tests/ dir (shunit2 helpers, fixtures,
-# runner) so it can be exercised in isolation. CI gates the build on all
-# three in a single call:
-#
-#   make test-provenance test-sbom test-bare-image-hash
+# Runs the standalone test suites: the rego policies, the bare image stage
+# hash, and where the Kosli credentials come from. Each keeps its own tests/
+# dir (shunit2 helpers, fixtures, runner) so it can be exercised in
+# isolation. `make test` runs them all, and is the one call CI gates on.
 
-.PHONY: test-provenance test-sbom test-bare-image-hash
+.PHONY: test test-provenance test-sbom test-bare-image-hash test-kosli-credentials
+
+test: test-provenance test-sbom test-bare-image-hash test-kosli-credentials
 
 test-provenance:
 	./SDLC-CTRL-0002/tests/run_tests.sh
@@ -17,3 +17,8 @@ test-sbom:
 # image's cache key.
 test-bare-image-hash:
 	./.github/actions/hash-bare-image-stage/tests/run_tests.sh
+
+# The secure build workflows and their attest-and-evaluate action get their
+# Kosli credentials in one place: an OIDC exchange, or the API token secret.
+test-kosli-credentials:
+	./.github/actions/attest-and-evaluate/tests/run_tests.sh
