@@ -7,10 +7,11 @@ description: >
 # Runs inside the caller's build job, operating on state the caller has already
 # produced on the runner:
 #   - files in the workspace: sbom.spdx.json, github-provenance.json
-#   - env vars: KOSLI_API_TOKEN, KOSLI_ORG, KOSLI_HOST, KOSLI_DEBUG,
-#     KOSLI_DRY_RUN, KOSLI_FLOW, KOSLI_TRAIL (inherited from the caller's
-#     workflow-level env: block, the same way cyber-dojo/kosli-begin-trail
-#     reads them)
+#   - env vars: KOSLI_ORG, KOSLI_HOST, KOSLI_DEBUG, KOSLI_DRY_RUN, KOSLI_FLOW,
+#     KOSLI_TRAIL (inherited from the caller's workflow-level env: block, the
+#     same way cyber-dojo/kosli-begin-trail reads them)
+# KOSLI_API_TOKEN is not among them: this action makes every Kosli call, so it
+# alone sets the token, from kosli_service_account or kosli_api_token.
 
 inputs:
   image_name:
@@ -33,6 +34,20 @@ inputs:
     description: The version of the Kosli CLI to setup
     required: false
     default: latest
+  kosli_service_account:
+    description: >
+      Kosli service account to act as, eg ci-reporter, through an OIDC exchange
+      by kosli-dev/configure-kosli-credentials. It needs, on every host in
+      KOSLI_HOST, a trust rule that admits the calling job. Empty uses
+      kosli_api_token.
+    required: false
+    default: ""
+  kosli_api_token:
+    description: >
+      Kosli API token, one per host in KOSLI_HOST, joined with commas. Used only
+      when kosli_service_account is empty.
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -75,21 +90,6 @@ runs:
         # to the provenance decision.
         cp "${{ steps.artifact-gh-attest.outputs.bundle-path }}" github-provenance.json
 
-    - name: Setup Kosli CLI
-      if: ${{ success() || failure() }}
-      uses: kosli-dev/setup-cli-action@v5
-      with:
-        version: ${{ inputs.kosli_cli_version }}
-
-    - name: Attest artifact to Kosli
-      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
-      shell: bash
-      run:
-        kosli attest artifact ${{ inputs.image_name }}:${{ inputs.image_tag }}
-          --annotate type=build
-          --fingerprint ${{ inputs.digest }}
-          --name ${{ inputs.kosli_reference_name }}
-
     # Distill the GitHub sigstore bundle (saved to github-provenance.json above)
     # into the provenance-facts contract that SDLC-CTRL-0002/slsa-provenance.rego
     # evaluates. provenance-facts.jq is the single distill filter shared with the
@@ -98,16 +98,6 @@ runs:
       shell: bash
       run: |
         jq --from-file "${PROV_FACTS_JQ_FILENAME}" github-provenance.json > provenance-facts.json
-
-    - name: Attest provenance facts to Kosli
-      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
-      shell: bash
-      run:
-        kosli attest custom
-          --type provenance-facts
-          --name provenance-facts
-          --fingerprint ${{ inputs.digest }}
-          --attestation-data provenance-facts.json
 
     # SDLC-CTRL-0002/slsa-provenance.rego never reads the external_urls key.
     # kosli evaluate policy has no --external-url flag.
@@ -134,22 +124,6 @@ runs:
           expected_source_repo_prefix: "https://github.com/cyber-dojo/"
         }' > provenance-eval-params.json
 
-    # Evaluated where the trail is stored, and the decision recorded in the same
-    # request, so the compliant value never passes through this workflow. Kosli
-    # records a decision only from a published policy, so this evaluates the
-    # current version publish-policies.yml published from main.
-    - name: Evaluate SDLC-CTRL-0002 and record its decision
-      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
-      shell: bash
-      run:
-        kosli evaluate policy
-          --context "trail=${KOSLI_FLOW}/${KOSLI_TRAIL}"
-          --identifier SDLC-CTRL-0002
-          --params @provenance-eval-params.json
-          --control SDLC-CTRL-0002
-          --name provenance-decision
-          --fingerprint ${{ inputs.digest }}
-
     # The SBOM distill filter and the per-service overrides allow-list, as paths
     # into the checkout above. Set here, just before the SBOM steps that first
     # need them. The overrides list is keyed on kosli_reference_name and may be
@@ -171,16 +145,6 @@ runs:
       shell: bash
       run: |
         jq --from-file "${SBOM_FACTS_JQ_FILENAME}" sbom.spdx.json > sbom-facts.json
-
-    - name: Attest SBOM facts to Kosli
-      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
-      shell: bash
-      run:
-        kosli attest custom
-          --type sbom-facts
-          --name sbom-facts
-          --fingerprint ${{ inputs.digest }}
-          --attestation-data sbom-facts.json
 
     - name: Attest SBOM to Github
       if: ${{ success() || failure() }}
@@ -247,6 +211,80 @@ runs:
             now:                   $now,
             overrides:            ($ovr[0].overrides // [])
           }' > sbom-eval-params.json
+
+    - name: Setup Kosli CLI
+      if: ${{ success() || failure() }}
+      uses: kosli-dev/setup-cli-action@v5
+      with:
+        version: ${{ inputs.kosli_cli_version }}
+
+    # Every step that prepares a Kosli call runs above, so the Kosli steps
+    # below run as one unbroken block, straight after the credentials step
+    # that serves them. Exactly one of the next two steps runs.
+    - name: Export Kosli API key
+      if: ${{ inputs.attest_to_kosli == 'true' && inputs.kosli_service_account == '' && (success() || failure()) }}
+      shell: bash
+      env:
+        API_KEY: ${{ inputs.kosli_api_token }}
+      run: |
+        echo "KOSLI_API_TOKEN=${API_KEY}" >> "${GITHUB_ENV}"
+
+    # The access token lasts five minutes, so it is fetched directly before
+    # the Kosli steps. With several hosts in KOSLI_HOST it gets one token per
+    # host, which needs the service account and its trust rule on each. If
+    # the exchange fails the step fails: there is no falling back to an API key.
+    - name: Configure Kosli credentials
+      if: ${{ inputs.attest_to_kosli == 'true' && inputs.kosli_service_account != '' && (success() || failure()) }}
+      uses: kosli-dev/configure-kosli-credentials@ac98db7276f728abb270d9a2205015d8900fe929 # v0.1.0
+      with:
+        host: ${{ env.KOSLI_HOST }}
+        org: ${{ env.KOSLI_ORG }}
+        service-account: ${{ inputs.kosli_service_account }}
+
+    - name: Attest artifact to Kosli
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
+      shell: bash
+      run:
+        kosli attest artifact ${{ inputs.image_name }}:${{ inputs.image_tag }}
+          --annotate type=build
+          --fingerprint ${{ inputs.digest }}
+          --name ${{ inputs.kosli_reference_name }}
+
+    - name: Attest provenance facts to Kosli
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
+      shell: bash
+      run:
+        kosli attest custom
+          --type provenance-facts
+          --name provenance-facts
+          --fingerprint ${{ inputs.digest }}
+          --attestation-data provenance-facts.json
+
+    # Evaluated where the trail is stored, and the decision recorded in the same
+    # request, so the compliant value never passes through this workflow. Kosli
+    # records a decision only from a published policy, so this evaluates the
+    # current version publish-policies.yml published from main.
+    - name: Evaluate SDLC-CTRL-0002 and record its decision
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
+      shell: bash
+      run:
+        kosli evaluate policy
+          --context "trail=${KOSLI_FLOW}/${KOSLI_TRAIL}"
+          --identifier SDLC-CTRL-0002
+          --params @provenance-eval-params.json
+          --control SDLC-CTRL-0002
+          --name provenance-decision
+          --fingerprint ${{ inputs.digest }}
+
+    - name: Attest SBOM facts to Kosli
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
+      shell: bash
+      run:
+        kosli attest custom
+          --type sbom-facts
+          --name sbom-facts
+          --fingerprint ${{ inputs.digest }}
+          --attestation-data sbom-facts.json
 
     # The overrides allow-list reaches the decision inside the params.
     - name: Evaluate SDLC-CTRL-0004 and record its decision

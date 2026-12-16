@@ -56,8 +56,8 @@ jobs:
         with:
           version: ${{ steps.pin.outputs.opa-version }}
 
-      - name: Run rego policy tests
-        run: make test-provenance test-sbom test-bare-image-hash
+      - name: Run this repo's test suites
+        run: make test
 
   # Both policies are published whichever one changed: Kosli stores no new
   # version for unchanged files.
