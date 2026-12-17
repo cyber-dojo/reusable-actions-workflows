@@ -119,14 +119,10 @@ on:
         default: ${{ vars.KOSLI_ORG }}
       # eg ci-reporter. See the attest-and-evaluate action's input.
       kosli_service_account:
-        required: false
+        required: true
         type: string
-        default: ""
 
     secrets:
-      # Used only when kosli_service_account is empty.
-      kosli_api_token:
-        required: false
       # The image is also pushed to Docker Hub as
       # cyberdojo/<last part of image_name>:<image_tag>, by the same build,
       # so it has the same digest there as in ECR.
@@ -445,4 +441,3 @@ jobs:
           attest_to_kosli: ${{ inputs.attest_to_kosli }}
           kosli_cli_version: ${{ inputs.kosli_cli_version }}
           kosli_service_account: ${{ inputs.kosli_service_account }}
-          kosli_api_token: ${{ secrets.kosli_api_token }}
