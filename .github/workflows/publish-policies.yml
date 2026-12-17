@@ -25,12 +25,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Comma-separated, paired in order with the tokens in KOSLI_API_TOKEN.
+  # Comma-separated. The credentials step gets a token for each host.
   KOSLI_HOST: ${{ vars.KOSLI_HOST }}
   KOSLI_ORG: ${{ vars.KOSLI_ORG }}
-  # Only an org admin can publish, so these are admin service-account keys that
-  # only this repository can read.
-  KOSLI_API_TOKEN: ${{ secrets.KOSLI_ADMIN_API_TOKEN }}
 
 jobs:
   # A policy that fails its own tests is never published.
@@ -66,6 +63,9 @@ jobs:
     needs: test-policies
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +85,14 @@ jobs:
       - uses: kosli-dev/setup-cli-action@v5
         with:
           version: ${{ vars.KOSLI_CLI_VERSION }}
+
+      # Only an org admin can publish, so this job acts as the admin service
+      # account in vars.KOSLI_ADMIN_SERVICE_ACCOUNT, whose trust rules admit
+      # only this workflow on main.
+      - name: Get Kosli admin credentials
+        uses: cyber-dojo/kosli-credentials@main
+        with:
+          kosli_service_account: ${{ vars.KOSLI_ADMIN_SERVICE_ACCOUNT }}
 
       - name: Publish ${{ matrix.identifier }}
         env:
