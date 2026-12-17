@@ -168,13 +168,12 @@ fails the build early. After it, when `attest_to_kosli` is true:
 | `kosli_dry_run` | no | string | `${{ vars.KOSLI_DRY_RUN }}` | `true` or `false` |
 | `kosli_host` | no | string | `${{ vars.KOSLI_HOST }}` | eg `https://app.kosli.com` |
 | `kosli_org` | no | string | `${{ vars.KOSLI_ORG }}` | eg `cyber-dojo` |
-| `kosli_service_account` | no | string | `""` | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host`. Empty uses the `kosli_api_token` secret |
+| `kosli_service_account` | yes | string | | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host` |
 
 ### Secrets
 
 | Name | Required | Description |
 | --- | --- | --- |
-| `kosli_api_token` | no | Kosli API token for the attestations, one per host in `kosli_host`, joined with commas. Used only when `kosli_service_account` is empty |
 | `docker_user` | yes | Docker Hub user the image is pushed as |
 | `docker_pass` | yes | Docker Hub password or token for `docker_user` |
 
@@ -233,13 +232,12 @@ and evaluates exactly as `secure-docker-build-from-bare-image.yml` does.
 | `kosli_dry_run` | no | string | `${{ vars.KOSLI_DRY_RUN }}` | `true` or `false` |
 | `kosli_host` | no | string | `${{ vars.KOSLI_HOST }}` | eg `https://app.kosli.com` |
 | `kosli_org` | no | string | `${{ vars.KOSLI_ORG }}` | eg `cyber-dojo` |
-| `kosli_service_account` | no | string | `""` | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host`. Empty uses the `kosli_api_token` secret |
+| `kosli_service_account` | yes | string | | eg `ci-reporter`. The Kosli service account to act as, through an OIDC exchange, on every host in `kosli_host` |
 
 ### Secrets
 
 | Name | Required | Description |
 | --- | --- | --- |
-| `kosli_api_token` | no | Kosli API token for the attestations, one per host in `kosli_host`, joined with commas. Used only when `kosli_service_account` is empty |
 | `docker_user` | yes | Docker Hub user the index is tagged as |
 | `docker_pass` | yes | Docker Hub password or token for `docker_user` |
 

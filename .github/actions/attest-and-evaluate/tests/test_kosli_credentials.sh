@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
 # Tests that the secure build workflows get their Kosli credentials in one
-# place, the attest-and-evaluate action, which makes every Kosli call. With a
-# service account named, the action exchanges the job's GitHub identity token
-# for a short-lived Kosli token, once, directly before an unbroken block of
-# Kosli steps. With none named, it exports the kosli_api_token secret instead.
+# place, the attest-and-evaluate action, which makes every Kosli call. The
+# action exchanges the job's GitHub identity token, as the named service
+# account, for a short-lived Kosli token, once, directly before an unbroken
+# block of Kosli steps. No API key is taken or exported anywhere.
 #
 # These tests read the YAML only. Whether Kosli accepts the exchange is shown
 # by a real run of a calling repository's workflow.
@@ -23,22 +23,23 @@ readonly EXCHANGE='kosli-dev/configure-kosli-credentials@ac98db7276f728abb270d9a
 # A step is a Kosli step when a line of its run: starts a kosli command.
 readonly KOSLI_STEP='def kosli_step: (.run // "") | split("\n") | any(test("^\\s*kosli\\s"));'
 
-test_each_workflow_takes_an_optional_service_account_input()
+test_each_workflow_requires_a_service_account_input()
 {
+  # No default, so a caller that names no service account fails to start.
   for workflow in "${WORKFLOWS[@]}"; do
     assertEquals "${workflow}" \
-      '{"required":false,"type":"string","default":""}' \
+      '{"required":true,"type":"string","has_default":false}' \
       "$(query "${workflow}" '.on.workflow_call.inputs.kosli_service_account
-                               | {required: (.required // false), type, default}')"
+                               | {required: (.required // false), type, has_default: has("default")}')"
   done
 }
 
-test_each_workflow_makes_the_api_token_secret_optional()
+test_neither_workflow_takes_an_api_token_secret()
 {
   for workflow in "${WORKFLOWS[@]}"; do
     assertEquals "${workflow}" \
       'false' \
-      "$(query "${workflow}" '.on.workflow_call.secrets.kosli_api_token.required')"
+      "$(query "${workflow}" '.on.workflow_call.secrets // {} | has("kosli_api_token")')"
   done
 }
 
@@ -55,28 +56,29 @@ test_no_env_block_in_either_workflow_sets_the_api_token()
   done
 }
 
-test_each_workflow_passes_both_credentials_to_the_action()
+test_each_workflow_passes_only_the_service_account_to_the_action()
 {
   local -r expected="$(jq --null-input --compact-output '[{
     kosli_service_account: "${{ inputs.kosli_service_account }}",
-    kosli_api_token: "${{ secrets.kosli_api_token }}"
+    has_api_token: false
   }]')"
   for workflow in "${WORKFLOWS[@]}"; do
     assertEquals "${workflow}" \
       "${expected}" \
       "$(query "${workflow}" '[.jobs[].steps[]?
                                | select(.uses // "" | contains("/actions/attest-and-evaluate@"))
-                               | .with | {kosli_service_account, kosli_api_token}]')"
+                               | .with | {kosli_service_account, has_api_token: has("kosli_api_token")}]')"
   done
 }
 
-test_the_action_takes_both_credentials_as_optional_inputs()
+test_the_action_requires_a_service_account_and_takes_no_api_token()
 {
-  local -r expected='{"kosli_service_account":{"required":false,"default":""},"kosli_api_token":{"required":false,"default":""}}'
+  local -r expected='{"kosli_service_account":{"required":true,"has_default":false},"has_api_token":false}'
   assertEquals \
     "${expected}" \
-    "$(query "${ACTION}" '.inputs | {kosli_service_account, kosli_api_token}
-                          | map_values({required, default})')"
+    "$(query "${ACTION}" '.inputs
+                          | {kosli_service_account: (.kosli_service_account | {required, has_default: has("default")}),
+                             has_api_token: has("kosli_api_token")}')"
 }
 
 test_the_action_runs_its_kosli_steps_as_one_unbroken_block()
@@ -102,7 +104,7 @@ test_the_action_exchanges_for_a_token_directly_before_its_kosli_block()
 {
   # The token lasts five minutes, so nothing but Kosli steps may follow it.
   local -r expected="$(jq --null-input --compact-output --arg uses "${EXCHANGE}" '{
-    if: "${{ inputs.attest_to_kosli == '"'true'"' && inputs.kosli_service_account != '"''"' && (success() || failure()) }}",
+    if: "${{ inputs.attest_to_kosli == '"'true'"' && (success() || failure()) }}",
     uses: $uses,
     with: {
       host: "${{ env.KOSLI_HOST }}",
@@ -116,18 +118,13 @@ test_the_action_exchanges_for_a_token_directly_before_its_kosli_block()
                                         | {if, uses, with}')"
 }
 
-test_the_action_exports_the_api_token_only_when_no_service_account_is_named()
+test_no_step_of_the_action_touches_an_api_token()
 {
-  # Directly before the exchange, so exactly one of the two runs.
-  local -r expected="$(jq --null-input --compact-output '{
-    if: "${{ inputs.attest_to_kosli == '"'true'"' && inputs.kosli_service_account == '"''"' && (success() || failure()) }}",
-    env: {API_KEY: "${{ inputs.kosli_api_token }}"},
-    run: "echo \"KOSLI_API_TOKEN=${API_KEY}\" >> \"${GITHUB_ENV}\"\n"
-  }')"
+  # The exchange is the only source of the token, so a failed exchange fails
+  # the job rather than falling back to a long-lived key.
   assertEquals \
-    "${expected}" \
-    "$(query "${ACTION}" "${KOSLI_STEP}"' .runs.steps | .[(map(kosli_step) | indices(true)[0]) - 2]
-                                        | {if, env, run}')"
+    '[]' \
+    "$(query "${ACTION}" '[.runs.steps[] | select(tostring | test("kosli_api_token|KOSLI_API_TOKEN")) | .name]')"
 }
 
 test_the_action_exchanges_exactly_once()

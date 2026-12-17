@@ -11,7 +11,7 @@ description: >
 #     KOSLI_TRAIL (inherited from the caller's workflow-level env: block, the
 #     same way cyber-dojo/kosli-begin-trail reads them)
 # KOSLI_API_TOKEN is not among them: this action makes every Kosli call, so it
-# alone sets the token, from kosli_service_account or kosli_api_token.
+# alone sets the token, by an OIDC exchange as kosli_service_account.
 
 inputs:
   image_name:
@@ -38,16 +38,8 @@ inputs:
     description: >
       Kosli service account to act as, eg ci-reporter, through an OIDC exchange
       by kosli-dev/configure-kosli-credentials. It needs, on every host in
-      KOSLI_HOST, a trust rule that admits the calling job. Empty uses
-      kosli_api_token.
-    required: false
-    default: ""
-  kosli_api_token:
-    description: >
-      Kosli API token, one per host in KOSLI_HOST, joined with commas. Used only
-      when kosli_service_account is empty.
-    required: false
-    default: ""
+      KOSLI_HOST, a trust rule that admits the calling job.
+    required: true
 
 runs:
   using: "composite"
@@ -220,21 +212,14 @@ runs:
 
     # Every step that prepares a Kosli call runs above, so the Kosli steps
     # below run as one unbroken block, straight after the credentials step
-    # that serves them. Exactly one of the next two steps runs.
-    - name: Export Kosli API key
-      if: ${{ inputs.attest_to_kosli == 'true' && inputs.kosli_service_account == '' && (success() || failure()) }}
-      shell: bash
-      env:
-        API_KEY: ${{ inputs.kosli_api_token }}
-      run: |
-        echo "KOSLI_API_TOKEN=${API_KEY}" >> "${GITHUB_ENV}"
-
+    # that serves them.
+    #
     # The access token lasts five minutes, so it is fetched directly before
     # the Kosli steps. With several hosts in KOSLI_HOST it gets one token per
     # host, which needs the service account and its trust rule on each. If
     # the exchange fails the step fails: there is no falling back to an API key.
     - name: Configure Kosli credentials
-      if: ${{ inputs.attest_to_kosli == 'true' && inputs.kosli_service_account != '' && (success() || failure()) }}
+      if: ${{ inputs.attest_to_kosli == 'true' && (success() || failure()) }}
       uses: kosli-dev/configure-kosli-credentials@ac98db7276f728abb270d9a2205015d8900fe929 # v0.1.0
       with:
         host: ${{ env.KOSLI_HOST }}
