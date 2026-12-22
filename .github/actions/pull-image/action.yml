@@ -1,0 +1,21 @@
+name: Pull an image
+description: >
+  Pulls an image into the job's docker, as pull_image.sh does. The job must
+  already be logged in to the registry. tests/ pins how a failed pull is
+  retried.
+
+inputs:
+  image:
+    required: true
+    description: "eg 244531986313.dkr.ecr.eu-central-1.amazonaws.com/creator:a447421"
+
+runs:
+  using: composite
+  steps:
+    - name: Pull the image from its registry
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        SCRIPT: ${{ github.action_path }}/pull_image.sh
+      run: |
+        "${SCRIPT}" "${IMAGE}"
