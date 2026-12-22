@@ -351,9 +351,13 @@ jobs:
           echo "DIGEST=${DIGEST}" >> "${GITHUB_ENV}"
           echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
 
+      - name: Pull Docker image
+        uses: cyber-dojo/reusable-actions-workflows/.github/actions/pull-image@main
+        with:
+          image: ${{ inputs.image_name }}:${{ inputs.image_tag }}
+
       - name: Save Docker image ready to upload
         run: |
-          docker pull ${{ inputs.image_name }}:${{ inputs.image_tag }}
           docker image save ${{ inputs.image_name }}:${{ inputs.image_tag }} --output ${{ runner.temp }}/${{ env.DIGEST }}.tar
 
       - name: Upload artifact
