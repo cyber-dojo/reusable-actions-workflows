@@ -166,7 +166,7 @@ jobs:
     needs: test-policies
     runs-on: ubuntu-latest
     outputs:
-      digest: ${{ steps.docker_build.outputs.digest }}
+      digest: ${{ steps.image_digest.outputs.digest }}
     permissions:
       id-token: write
       contents: read
@@ -194,7 +194,6 @@ jobs:
           fetch-depth: ${{ inputs.checkout_fetch_depth }}
 
       - name: Build the amd64 start-point image and push it to Amazon ECR
-        id: docker_build
         env:
           ARCH: amd64
           DOCKER_DEFAULT_PLATFORM: linux/amd64
@@ -206,16 +205,19 @@ jobs:
           make image
           docker tag "${LOCAL_IMAGE}:${IMAGE_TAG}" "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}"
           docker push "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}"
-          DIGEST="$(docker buildx imagetools inspect "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}" \
-                      --format '{{ json .Manifest }}' | jq -r .digest)"
-          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+
+      - name: Read the amd64 image's digest
+        id: image_digest
+        uses: cyber-dojo/reusable-actions-workflows/.github/actions/read-image-digest@main
+        with:
+          image: ${{ inputs.image_name }}:${{ inputs.image_tag }}-amd64
 
   build-arm64:
     needs: test-policies
     if: ${{ contains(inputs.platforms, 'linux/arm64') }}
     runs-on: ubuntu-24.04-arm
     outputs:
-      digest: ${{ steps.docker_build.outputs.digest }}
+      digest: ${{ steps.image_digest.outputs.digest }}
     permissions:
       id-token: write
       contents: read
@@ -243,7 +245,6 @@ jobs:
           fetch-depth: ${{ inputs.checkout_fetch_depth }}
 
       - name: Build the arm64 start-point image and push it to Amazon ECR
-        id: docker_build
         env:
           ARCH: arm64
           DOCKER_DEFAULT_PLATFORM: linux/arm64
@@ -255,9 +256,12 @@ jobs:
           make image
           docker tag "${LOCAL_IMAGE}:${IMAGE_TAG}" "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}"
           docker push "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}"
-          DIGEST="$(docker buildx imagetools inspect "${IMAGE_NAME}:${IMAGE_TAG}-${ARCH}" \
-                      --format '{{ json .Manifest }}' | jq -r .digest)"
-          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+
+      - name: Read the arm64 image's digest
+        id: image_digest
+        uses: cyber-dojo/reusable-actions-workflows/.github/actions/read-image-digest@main
+        with:
+          image: ${{ inputs.image_name }}:${{ inputs.image_tag }}-arm64
 
   # Runs only if every platform asked for built and pushed, so a failure on any
   # one publishes no tag at all. The condition is spelled out because
@@ -271,7 +275,7 @@ jobs:
       (!contains(inputs.platforms, 'linux/arm64') || needs.build-arm64.result == 'success')
     runs-on: ubuntu-latest
     outputs:
-      digest: ${{ steps.create-index.outputs.digest }}
+      digest: ${{ steps.unprefixed_digest.outputs.digest }}
       tagged_image_name: ${{ inputs.image_name }}:${{ inputs.image_tag }}
     permissions:
       id-token: write
@@ -316,7 +320,6 @@ jobs:
       # bytes and so the same digest. imagetools copies the blobs Docker Hub
       # lacks from ECR itself.
       - name: Create the multi-platform index
-        id: create-index
         env:
           IMAGE_NAME: ${{ inputs.image_name }}
           IMAGE_TAG: ${{ inputs.image_tag }}
@@ -330,8 +333,21 @@ jobs:
             REFS+=("${IMAGE_NAME}@${ARM64_DIGEST}")
           fi
           docker buildx imagetools create "${TAGS[@]}" "${REFS[@]}"
-          DIGEST=$(docker buildx imagetools inspect "${IMAGE_NAME}:${IMAGE_TAG}" \
-                     --format '{{ json .Manifest }}' | jq -r .digest | sed 's/^sha256://')
+
+      - name: Read the index's digest
+        id: image_digest
+        uses: cyber-dojo/reusable-actions-workflows/.github/actions/read-image-digest@main
+        with:
+          image: ${{ inputs.image_name }}:${{ inputs.image_tag }}
+
+      # The steps below, and callers of this workflow, take the digest without
+      # its sha256: prefix.
+      - name: Strip the sha256 prefix from the digest
+        id: unprefixed_digest
+        env:
+          PREFIXED_DIGEST: ${{ steps.image_digest.outputs.digest }}
+        run: |
+          DIGEST="${PREFIXED_DIGEST#sha256:}"
           echo "DIGEST=${DIGEST}" >> "${GITHUB_ENV}"
           echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
 
