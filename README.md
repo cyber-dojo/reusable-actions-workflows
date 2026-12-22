@@ -303,11 +303,11 @@ For a monorepo, point both workflows at a service directory with
 ## This repo
 
 `make test` runs this repo's own shunit2 suites: the `SDLC-CTRL-0002` and
-`SDLC-CTRL-0004` rego policies, the `hash-bare-image-stage` action, and where
-the secure builds get their Kosli credentials (`attest-and-evaluate`). Each
-secure build runs the same command as its `test-policies` gate. The suites
-use `opa` and `yq` from your PATH, or else run the versions `test.env` pins
-in docker.
+`SDLC-CTRL-0004` rego policies, the `hash-bare-image-stage` and
+`read-image-digest` actions, and where the secure builds get their Kosli
+credentials (`attest-and-evaluate`). Each secure build runs the same command
+as its `test-policies` gate. The suites use `opa` and `yq` from your PATH, or
+else run the versions `test.env` pins in docker.
 
 `publish-policies.yml` is not reusable. On a push to `main` that changes a
 rego policy, it publishes the policies to Kosli, where the

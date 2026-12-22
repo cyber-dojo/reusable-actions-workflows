@@ -1,0 +1,28 @@
+name: Read an image digest
+description: >
+  Outputs the digest an image's registry holds for it, as image_digest.sh
+  prints it. The job must already be logged in to the registry. tests/ pins
+  how a failed read is retried, and that only a sha256 digest is output.
+
+inputs:
+  image:
+    required: true
+    description: "eg 244531986313.dkr.ecr.eu-central-1.amazonaws.com/creator:a447421"
+
+outputs:
+  digest:
+    description: "The digest with its sha256: prefix. For a multi-platform image it is the digest of the index"
+    value: ${{ steps.read.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the image's digest from its registry
+      id: read
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        SCRIPT: ${{ github.action_path }}/image_digest.sh
+      run: |
+        DIGEST="$("${SCRIPT}" "${IMAGE}")"
+        echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
